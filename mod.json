@@ -1,0 +1,11 @@
+{
+  "geode": "v5.0.0",
+  "gd": {
+    "android": "*"
+  },
+  "id": "custom.heartrate",
+  "name": "Heart Rate",
+  "version": "v1.0.0",
+  "developer": "Custom",
+  "description": "A smooth, randomized heart-rate style HUD for Geometry Dash."
+}
