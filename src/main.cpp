@@ -13,13 +13,12 @@
 using namespace geode::prelude;
 
 namespace {
-    // Compact HUD dimensions.
-    constexpr float kPanelWidth = 145.f;
-    constexpr float kPanelHeight = 44.f;
+    constexpr float kPanelWidth = 118.f;
+    constexpr float kPanelHeight = 32.f;
 
     constexpr std::array<float, 11> kBase = {
-        105.f, 107.f, 110.f, 120.f, 130.f,
-        137.f, 145.f, 155.f, 165.f, 169.f, 172.f
+        100.f, 106.f, 112.f, 122.f, 132.f,
+        140.f, 148.f, 156.f, 164.f, 170.f, 174.f
     };
 
     float clampPercent(float p) {
@@ -64,22 +63,20 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
             f->knots[i] = kBase[i] + jitter(rng);
         }
 
-        // Beginning: 90–110 BPM.
         f->knots[0] = std::clamp(f->knots[0], 90.f, 110.f);
-        f->knots[1] = std::clamp(f->knots[1], 95.f, 115.f);
 
-        // Middle: approximately 130–150 BPM.
-        f->knots[4] = std::clamp(f->knots[4], 125.f, 145.f);
-        f->knots[5] = std::clamp(f->knots[5], 130.f, 150.f);
-        f->knots[6] = std::clamp(f->knots[6], 135.f, 155.f);
+        f->knots[4] = std::clamp(f->knots[4], 130.f, 145.f);
+        f->knots[5] = std::clamp(f->knots[5], 135.f, 150.f);
+        f->knots[6] = std::clamp(f->knots[6], 140.f, 155.f);
 
-        // End: 160–180 BPM.
-        f->knots[9] = std::clamp(f->knots[9], 158.f, 178.f);
+        f->knots[9] = std::clamp(f->knots[9], 160.f, 178.f);
         f->knots[10] = std::clamp(f->knots[10], 160.f, 180.f);
 
-        // Prevent the curve from going backwards.
         for (size_t i = 1; i < f->knots.size(); ++i) {
-            f->knots[i] = std::max(f->knots[i], f->knots[i - 1] + 0.5f);
+            f->knots[i] = std::max(
+                f->knots[i],
+                f->knots[i - 1] + 0.5f
+            );
         }
 
         f->curveReady = true;
@@ -94,9 +91,11 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         }
 
         const float scaled = clampPercent(percent) / 10.f;
-        const int index = std::min(static_cast<int>(scaled), 9);
-        const float t = scaled - static_cast<float>(index);
+        const int index = std::min(
+            static_cast<int>(scaled), 9
+        );
 
+        const float t = scaled - static_cast<float>(index);
         const float smooth = t * t * (3.f - 2.f * t);
 
         return f->knots[index]
@@ -128,28 +127,32 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
             ? static_cast<CCNode*>(m_uiLayer)
             : static_cast<CCNode*>(this);
 
-        // Rounded outer frame.
+        const float panelX = win.width + 24.f;
+        const float panelY = win.height - 20.f;
+
+        // Rounded white outline.
         f->outer = CCScale9Sprite::create("GJ_button_01.png");
         f->inner = CCScale9Sprite::create("GJ_button_01.png");
 
         if (f->outer && f->inner) {
-            f->outer->setContentSize({kPanelWidth, kPanelHeight});
+            f->outer->setContentSize({
+                kPanelWidth, kPanelHeight
+            });
             f->outer->setColor({255, 255, 255});
             f->outer->setOpacity(255);
             f->outer->setAnchorPoint({1.f, 0.5f});
-            f->outer->setPosition({win.width + 36.f, win.height - 55.f});
+            f->outer->setPosition({panelX, panelY});
             f->outer->setZOrder(9999);
 
             f->inner->setContentSize({
-                kPanelWidth - 4.f,
-                kPanelHeight - 4.f
+                kPanelWidth - 3.f,
+                kPanelHeight - 3.f
             });
             f->inner->setColor({0, 0, 0});
             f->inner->setOpacity(255);
             f->inner->setAnchorPoint({1.f, 0.5f});
             f->inner->setPosition({
-                win.width + 34.f,
-                win.height - 55.f
+                panelX - 1.5f, panelY
             });
             f->inner->setZOrder(10000);
 
@@ -157,38 +160,40 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
             parent->addChild(f->inner);
         }
 
-        // Red heart.
-        f->heart = CCLabelTTF::create("♥", "Arial", 31.f);
+        f->heart = CCLabelTTF::create("♥", "Arial", 23.f);
 
         if (f->heart) {
             f->heart->setColor({255, 20, 35});
             f->heart->setAnchorPoint({0.5f, 0.5f});
             f->heart->setPosition({
-                win.width - 78.f,
-                win.height - 55.f
+                win.width - 68.f, panelY
             });
             f->heart->setZOrder(10001);
             parent->addChild(f->heart);
         }
 
-        // BPM number.
-        f->value = CCLabelBMFont::create("90", "bigFont.fnt");
+        f->value = CCLabelBMFont::create("100", "bigFont.fnt");
 
         if (f->value) {
-            f->value->setScale(0.58f);
+            f->value->setScale(0.43f);
             f->value->setAnchorPoint({0.f, 0.5f});
             f->value->setPosition({
-                win.width - 55.f,
-                win.height - 55.f
+                win.width - 48.f, panelY
             });
             f->value->setZOrder(10001);
             parent->addChild(f->value);
-            updateValueColor(90);
+            updateValueColor(100);
         }
     }
 
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) {
+    bool init(
+        GJGameLevel* level,
+        bool useReplay,
+        bool dontCreateObjects
+    ) {
+        if (!PlayLayer::init(
+            level, useReplay, dontCreateObjects
+        )) {
             return false;
         }
 
@@ -203,13 +208,15 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         makeNewAttemptCurve();
     }
 
-    void update(float dt) {
-        PlayLayer::update(dt);
+    // IMPORTANT: PlayLayer uses postUpdate in GD 2.2081.
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
 
         auto* f = m_fields.self();
         if (!f->value) return;
 
-        const float percent = static_cast<float>(getCurrentPercent());
+        const float percent = getCurrentPercent();
+
         const int next = static_cast<int>(
             std::lround(valueAt(percent))
         );
@@ -217,9 +224,11 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         if (next != f->displayedValue) {
             f->displayedValue = next;
 
-            f->value->setString(std::to_string(next).c_str());
+            f->value->setString(
+                std::to_string(next).c_str()
+            );
+
             updateValueColor(next);
         }
     }
 };
-
