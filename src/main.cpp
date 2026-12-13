@@ -41,6 +41,7 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         std::mt19937 rng;
 
         float bpm = 100.f;
+        float startBpm = 100.f;
         float maxBpm = 180.f;
         float updateTimer = 0.f;
 
@@ -82,6 +83,8 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         }
 
         f->bpm = randomFloat(90.f, 110.f);
+        f->startBpm = f->bpm;
+
         f->updateTimer = 0.f;
         f->displayedValue = -1;
     }
@@ -91,36 +94,37 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
 
         const bool secondHalf = percent >= 50.f;
 
-        int change = 0;
-
         if (!secondHalf) {
             // Случайные колебания первой половины.
-            change = randomInt(-2, 3);
+            int change = randomInt(-2, 3);
 
             if (randomChance(0.20f)) {
                 change = 0;
             }
 
-            // Плавная тенденция к росту.
-            // Чем ближе к 50%, тем выше вероятность роста.
-            float progress = std::clamp(percent / 50.f, 0.f, 1.f);
-            float growthChance = 0.15f + progress * 0.55f;
-
-            if (randomChance(growthChance) && change <= 0) {
-                change = randomInt(1, 3);
-            }
-
             f->bpm += static_cast<float>(change);
 
-            // Плавно повышаем нижнюю границу,
-            // но не задаём фиксированные значения по процентам.
-            float minimum = 90.f + 30.f * progress;
+            // Плавно повышающаяся нижняя граница.
+            // В начале почти не влияет на пульс,
+            // ближе к 50% постепенно поднимается к 120.
+            float progress = std::clamp(percent / 50.f, 0.f, 1.f);
 
-            f->bpm = std::clamp(
-                f->bpm,
-                minimum,
-                125.f
-            );
+            // Квадратичная кривая: медленнее в начале,
+            // активнее ближе к середине уровня.
+            float smoothProgress = progress * progress;
+
+            float minimum = f->startBpm
+                + (120.f - f->startBpm) * smoothProgress;
+
+            f->bpm = std::max(f->bpm, minimum);
+
+            // Если случайное изменение превысило 125,
+            // отражаем его обратно, а не обрезаем и не замораживаем.
+            if (f->bpm > 125.f) {
+                f->bpm = 125.f - (f->bpm - 125.f);
+            }
+
+            f->bpm = std::clamp(f->bpm, minimum, 125.f);
 
             // На 50% гарантируем минимум 120.
             if (percent >= 50.f) {
@@ -128,8 +132,8 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
             }
         }
         else {
-            // Вторая половина: прежняя механика.
-            change = randomInt(-3, 4);
+            // Вторая половина: сохраняем прежнюю механику.
+            int change = randomInt(-3, 4);
 
             if (randomChance(0.15f)) {
                 change = 0;
