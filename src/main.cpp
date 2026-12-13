@@ -72,7 +72,6 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
 
         f->rng.seed(makeSeed());
 
-        // Rare attempts have a lower maximum.
         f->lowProfile = randomChance(0.10f);
 
         if (f->lowProfile) {
@@ -95,41 +94,58 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         int change = 0;
 
         if (!secondHalf) {
-            // First half: calmer fluctuations.
-            // Most changes are between -2 and +3 BPM.
+            // Случайные колебания первой половины.
             change = randomInt(-2, 3);
 
-            // Sometimes the pulse stays unchanged.
             if (randomChance(0.20f)) {
                 change = 0;
             }
+
+            // Плавная тенденция к росту.
+            // Чем ближе к 50%, тем выше вероятность роста.
+            float progress = std::clamp(percent / 50.f, 0.f, 1.f);
+            float growthChance = 0.15f + progress * 0.55f;
+
+            if (randomChance(growthChance) && change <= 0) {
+                change = randomInt(1, 3);
+            }
+
+            f->bpm += static_cast<float>(change);
+
+            // Плавно повышаем нижнюю границу,
+            // но не задаём фиксированные значения по процентам.
+            float minimum = 90.f + 30.f * progress;
+
+            f->bpm = std::clamp(
+                f->bpm,
+                minimum,
+                125.f
+            );
+
+            // На 50% гарантируем минимум 120.
+            if (percent >= 50.f) {
+                f->bpm = std::max(f->bpm, 120.f);
+            }
         }
         else {
-            // Second half: somewhat faster and more noticeable changes.
-            // Most changes are between -3 and +4 BPM.
+            // Вторая половина: прежняя механика.
             change = randomInt(-3, 4);
 
             if (randomChance(0.15f)) {
                 change = 0;
             }
-        }
 
-        // If the second half starts below 125,
-        // let the pulse rise gradually instead of jumping.
-        if (secondHalf && f->bpm < 125.f) {
-            change = randomInt(1, 3);
-        }
+            if (f->bpm < 125.f) {
+                change = randomInt(1, 3);
+            }
 
-        // Apply the change.
-        f->bpm += static_cast<float>(change);
+            f->bpm += static_cast<float>(change);
 
-        // First-half range.
-        if (!secondHalf) {
-            f->bpm = std::clamp(f->bpm, 90.f, 125.f);
-        }
-        else {
-            // Do not force an instant jump to 125.
-            f->bpm = std::clamp(f->bpm, 90.f, f->maxBpm);
+            f->bpm = std::clamp(
+                f->bpm,
+                90.f,
+                f->maxBpm
+            );
         }
     }
 
@@ -244,7 +260,6 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         auto* f = m_fields.self();
         if (!f->value) return;
 
-        // Update the displayed pulse at most once per second.
         f->updateTimer += dt;
 
         if (f->updateTimer < 1.f) {
