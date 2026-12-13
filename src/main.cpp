@@ -16,18 +16,9 @@ namespace {
     constexpr float kPanelWidth = 118.f;
     constexpr float kPanelHeight = 32.f;
 
-    constexpr std::array<float, 11> kBase = {
-        100.f, 106.f, 112.f, 122.f, 132.f,
-        140.f, 148.f, 156.f, 164.f, 170.f, 174.f
-    };
-
-    float clampPercent(float p) {
-        return std::clamp(p, 0.f, 100.f);
-    }
-
     std::uint32_t makeSeed() {
-        static std::uint32_t attemptCounter = 0;
-        ++attemptCounter;
+        static std::uint32_t counter = 0;
+        ++counter;
 
         std::random_device rd;
         const auto now = static_cast<std::uint64_t>(
@@ -37,7 +28,7 @@ namespace {
         return static_cast<std::uint32_t>(rd())
             ^ static_cast<std::uint32_t>(rd() << 1)
             ^ static_cast<std::uint32_t>(now)
-            ^ (attemptCounter * 0x9E3779B9u);
+            ^ (counter * 0x9E3779B9u);
     }
 }
 
@@ -48,58 +39,167 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         CCLabelTTF* heart = nullptr;
         CCLabelBMFont* value = nullptr;
 
-        std::array<float, 11> knots{};
+        std::mt19937 rng;
+
+        float bpm = 100.f;
+        float startBpm = 100.f;
+        float targetBpm = 100.f;
+
+        float holdElapsed = 0.f;
+        float holdDuration = 5.f;
+
+        float transitionElapsed = 0.f;
+        float transitionDuration = 4.f;
+
+        float maxBpm = 180.f;
+
         int displayedValue = -1;
-        bool curveReady = false;
+
+        bool transitioning = false;
+        bool frequentChanges = false;
+        bool longHolds = false;
     };
 
-    void makeNewAttemptCurve() {
+    float randomFloat(float min, float max) {
+        auto* f = m_fields.self();
+        std::uniform_real_distribution<float> dist(min, max);
+        return dist(f->rng);
+    }
+
+    bool randomChance(float probability) {
+        auto* f = m_fields.self();
+        std::bernoulli_distribution dist(probability);
+        return dist(f->rng);
+    }
+
+    void makeNewAttempt() {
         auto* f = m_fields.self();
 
-        std::mt19937 rng(makeSeed());
-        std::uniform_real_distribution<float> jitter(-4.5f, 4.5f);
+        f->rng.seed(makeSeed());
 
-        for (size_t i = 0; i < f->knots.size(); ++i) {
-            f->knots[i] = kBase[i] + jitter(rng);
+        // Different behavior for every attempt.
+        f->frequentChanges = randomChance(0.35f);
+        f->longHolds = randomChance(0.30f);
+
+        // Rare attempts have a lower maximum.
+        if (randomChance(0.10f)) {
+            f->maxBpm = randomFloat(140.f, 150.f);
+        }
+        else {
+            f->maxBpm = randomFloat(160.f, 180.f);
         }
 
-        f->knots[0] = std::clamp(f->knots[0], 90.f, 110.f);
+        // Random starting BPM.
+        f->bpm = randomFloat(90.f, 110.f);
+        f->startBpm = f->bpm;
+        f->targetBpm = f->bpm;
 
-        f->knots[4] = std::clamp(f->knots[4], 130.f, 145.f);
-        f->knots[5] = std::clamp(f->knots[5], 135.f, 150.f);
-        f->knots[6] = std::clamp(f->knots[6], 140.f, 155.f);
+        f->holdElapsed = 0.f;
+        f->holdDuration = randomFloat(1.f, 3.f);
 
-        f->knots[9] = std::clamp(f->knots[9], 160.f, 178.f);
-        f->knots[10] = std::clamp(f->knots[10], 160.f, 180.f);
+        f->transitionElapsed = 0.f;
+        f->transitionDuration = 5.f;
 
-        for (size_t i = 1; i < f->knots.size(); ++i) {
-            f->knots[i] = std::max(
-                f->knots[i],
-                f->knots[i - 1] + 0.5f
-            );
-        }
-
-        f->curveReady = true;
+        f->transitioning = false;
         f->displayedValue = -1;
     }
 
-    float valueAt(float percent) {
+    void chooseNextTarget(float percent) {
         auto* f = m_fields.self();
 
-        if (!f->curveReady) {
-            makeNewAttemptCurve();
+        const bool secondHalf = percent >= 50.f;
+
+        float minimum = secondHalf ? 125.f : 90.f;
+        float maximum = secondHalf ? f->maxBpm : 125.f;
+
+        // Different holding times.
+        if (secondHalf) {
+            if (f->frequentChanges) {
+                f->holdDuration = randomFloat(1.f, 3.f);
+            }
+            else if (f->longHolds) {
+                f->holdDuration = randomFloat(7.f, 12.f);
+            }
+            else {
+                f->holdDuration = randomFloat(2.f, 8.f);
+            }
+        }
+        else {
+            if (f->longHolds) {
+                f->holdDuration = randomFloat(8.f, 12.f);
+            }
+            else {
+                f->holdDuration = randomFloat(4.f, 10.f);
+            }
         }
 
-        const float scaled = clampPercent(percent) / 10.f;
-        const int index = std::min(
-            static_cast<int>(scaled), 9
-        );
+        float target = randomFloat(minimum, maximum);
 
-        const float t = scaled - static_cast<float>(index);
-        const float smooth = t * t * (3.f - 2.f * t);
+        // Allow both rises and falls.
+        // Avoid making every change just one BPM.
+        if (std::abs(target - f->bpm) < 4.f) {
+            float direction = randomChance(0.5f) ? 1.f : -1.f;
+            target = f->bpm + direction * randomFloat(5.f, 14.f);
+        }
 
-        return f->knots[index]
-            + (f->knots[index + 1] - f->knots[index]) * smooth;
+        target = std::clamp(target, minimum, maximum);
+
+        f->startBpm = f->bpm;
+        f->targetBpm = target;
+
+        if (secondHalf) {
+            if (f->frequentChanges) {
+                f->transitionDuration = randomFloat(1.f, 2.5f);
+            }
+            else {
+                f->transitionDuration = randomFloat(1.5f, 5.f);
+            }
+        }
+        else {
+            f->transitionDuration = randomFloat(3.f, 10.f);
+        }
+
+        f->transitionElapsed = 0.f;
+        f->transitioning = true;
+        f->holdElapsed = 0.f;
+    }
+
+    void updateBpm(float dt, float percent) {
+        auto* f = m_fields.self();
+
+        percent = std::clamp(percent, 0.f, 100.f);
+
+        // Do not jump immediately to 125 BPM at 50%.
+        // The next target will gradually move into the second range.
+        if (f->transitioning) {
+            f->transitionElapsed += dt;
+
+            float t = std::clamp(
+                f->transitionElapsed / f->transitionDuration,
+                0.f, 1.f
+            );
+
+            float smooth = t * t * (3.f - 2.f * t);
+
+            f->bpm = f->startBpm
+                + (f->targetBpm - f->startBpm) * smooth;
+
+            if (t >= 1.f) {
+                f->bpm = f->targetBpm;
+                f->transitioning = false;
+                f->holdElapsed = 0.f;
+            }
+        }
+        else {
+            f->holdElapsed += dt;
+
+            if (f->holdElapsed >= f->holdDuration) {
+                chooseNextTarget(percent);
+            }
+        }
+
+        // Keep the displayed value within the attempt's limits.
+        f->bpm = std::clamp(f->bpm, 90.f, f->maxBpm);
     }
 
     void updateValueColor(int bpm) {
@@ -130,7 +230,6 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         const float panelX = win.width + 24.f;
         const float panelY = win.height - 20.f;
 
-        // Rounded white outline.
         f->outer = CCScale9Sprite::create("GJ_button_01.png");
         f->inner = CCScale9Sprite::create("GJ_button_01.png");
 
@@ -197,7 +296,7 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
             return false;
         }
 
-        makeNewAttemptCurve();
+        makeNewAttempt();
         createHud();
 
         return true;
@@ -205,21 +304,20 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
 
     void resetLevel() {
         PlayLayer::resetLevel();
-        makeNewAttemptCurve();
+        makeNewAttempt();
     }
 
-    // IMPORTANT: PlayLayer uses postUpdate in GD 2.2081.
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
 
         auto* f = m_fields.self();
         if (!f->value) return;
 
-        const float percent = getCurrentPercent();
+        float percent = getCurrentPercent();
 
-        const int next = static_cast<int>(
-            std::lround(valueAt(percent))
-        );
+        updateBpm(dt, percent);
+
+        int next = static_cast<int>(std::lround(f->bpm));
 
         if (next != f->displayedValue) {
             f->displayedValue = next;
@@ -232,3 +330,4 @@ class $modify(HeartRatePlayLayer, PlayLayer) {
         }
     }
 };
+
